@@ -415,7 +415,7 @@
           const cached = localStorage.getItem('epicodes_psn_cache');
           if (cached) {
             const parsed = JSON.parse(cached);
-            if (Date.now() - parsed.ts < 10 * 60 * 1000 && Array.isArray(parsed.data)) {
+            if (Date.now() - parsed.ts < 10 * 60 * 1000 && Array.isArray(parsed.data) && parsed.data.length > 0) {
               psnCatalog = parsed.data;
               psnLoaded = true;
               badge.textContent = `${psnCatalog.length} juegos`;
@@ -441,16 +441,29 @@
         try {
           data = JSON.parse(text);
         } catch (e) {
-          throw new Error(`Respuesta inválida del servidor (HTTP ${res.status})`);
+          throw new Error(`Respuesta inválida (HTTP ${res.status}): ${text.slice(0, 150)}`);
         }
 
         if (!res.ok) {
           throw new Error(data.error || data.message || `Error HTTP ${res.status}`);
         }
 
-        const list = Array.isArray(data)
-          ? data
-          : (data.products || data.games || data.data || data.items || []);
+        // Busca la lista de juegos en cualquier campo común
+        let list = [];
+        if (Array.isArray(data)) {
+          list = data;
+        } else {
+          list = data.products || data.games || data.data || data.items || data.catalogo || data.juegos || data.results || data.result || [];
+          if (!Array.isArray(list) || list.length === 0) {
+            const firstArray = Object.values(data).find(v => Array.isArray(v));
+            if (firstArray) list = firstArray;
+          }
+        }
+
+        // Si sigue vacío, mostramos exactamente qué respondió Epicodes
+        if (list.length === 0) {
+          throw new Error('Epicodes respondió: ' + JSON.stringify(data).slice(0, 250));
+        }
 
         psnCatalog = list;
         psnLoaded = true;
@@ -490,55 +503,4 @@
         return true;
       });
 
-      if (filtered.length === 0) {
-        grid.innerHTML = '<div class="col-span-full text-center text-slate-400 glass-card rounded-2xl p-6 text-sm">No se encontraron juegos con esos filtros.</div>';
-        return;
-      }
-
-      grid.innerHTML = filtered.slice(0, 120).map((item, idx) => {
-        const title = item.title || item.name || item.nombre || 'Juego PSN';
-        const price = parseFloat(item.price || item.precio || item.usd || 0) || 0;
-        const con = item.console || item.platform || item.consola || 'PS4/PS5';
-        const tipo = item.type || item.tipo || 'Digital';
-        const img = item.image || item.img || item.cover || '';
-        const prodObj = {
-          id: `psn-${item.id || idx}`,
-          name: `${title} (${con} • ${tipo})`,
-          price: price
-        };
-        const serialized = JSON.stringify(prodObj).replace(/'/g, '&#39;');
-
-        return `
-          <div class="glass-card rounded-2xl overflow-hidden flex flex-col justify-between">
-            ${img ? `<img src="${img}" alt="${title}" class="w-full h-40 object-cover bg-slate-900" loading="lazy" onerror="this.style.display='none'" />` : ''}
-            <div class="p-4 flex-1 flex flex-col justify-between gap-3">
-              <div>
-                <div class="flex flex-wrap gap-1.5 mb-1.5">
-                  <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">${con}</span>
-                  <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-700 text-slate-200">${tipo}</span>
-                </div>
-                <h3 class="font-bold text-white text-sm leading-snug">${title}</h3>
-                <div class="mt-2 text-lg font-extrabold text-amber-400">$${price.toFixed(2)}</div>
-                <div class="text-xs text-slate-400">${formatBs(price)}</div>
-              </div>
-              <button
-                type="button"
-                onclick='addToCart(${serialized})'
-                class="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs py-2.5 rounded-xl transition"
-              >
-                Agregar al carrito
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    // Initialize static categories on load
-    renderStaticCategory('recargas');
-    renderStaticCategory('giftcards');
-    renderStaticCategory('streaming');
-    updateCartUI();
-  </script>
-</body>
-</html>
+      if (filtered
